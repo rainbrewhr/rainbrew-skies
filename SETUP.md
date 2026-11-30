@@ -336,3 +336,5 @@ The Leaderboard screen has **This week / Last week** chips (This month / Last mo
 - Needs the new Code.gs (`prevSeasonInfo`, `actBoard` with `prev=1`). **Deploy → Manage deployments → New version.** No SIM change, so scores are unaffected.
 - Until redeployed, the game shows "Last week's board is not available right now." It never shows this week's scores as last week's.
 - If seasons are named by hand (`SEASON` property set), there is no "last week" and the server answers `noprev`.
+
+The staff page (verify.html) Winners tab has the same **This week / Last week** buttons, so you can see (and give prizes to) last week's top players. This also needs the new Code.gs; an old one shows "needs the newest Code.gs" and keeps this week's board.

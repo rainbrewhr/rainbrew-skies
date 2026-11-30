@@ -1054,6 +1054,8 @@ function rowObj(r, rowNum) {
 
 function adminTop(b) {
   var mode = String(b.mode || 'rank'), season = String(b.season || getSeason(mode));
+  var pinfo = String(b.prev) === '1' ? prevSeasonInfo(mode) : null;   // staff asked for the board that closed just before this one
+  if (String(b.prev) === '1') { if (!pinfo) return { ok: false, err: 'noprev' }; season = pinfo.id; }
   var sh = sheet(), last = sh.getLastRow(), best = {};
   if (last >= 2) {
     var rows = readScoreRows(COL.NOTE), seenSid = {};
@@ -1067,7 +1069,7 @@ function adminTop(b) {
   }
   var list = Object.keys(best).map(function (k) { return rowObj(best[k].r, best[k].n); });
   list.sort(function (a, b) { return b.score - a.score || a.ms - b.ms; });
-  return { ok: true, season: season, info: seasonInfo(mode), auto: !prop('SEASON'), mode: mode, players: list.length, rows: list.slice(0, Math.min(100, +b.limit || 25)) };
+  return { ok: true, season: season, info: pinfo || seasonInfo(mode), prev: !!pinfo, auto: !prop('SEASON'), mode: mode, players: list.length, rows: list.slice(0, Math.min(100, +b.limit || 25)) };
 }
 
 function normCode(code) { code = String(code || '').toUpperCase().trim(); return /^\d{3}[\s-]?\d{3}$/.test(code) ? code.replace(/\D/g, '') : code; }
