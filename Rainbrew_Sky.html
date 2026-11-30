@@ -3910,7 +3910,7 @@ let perfAcc = 0, perfN = 0, perfDown = 0, backFn = null;
 let G = null, trajD = [], accT = 0, lastTs = 0, tgt = { x: FW / 2, y: FH - 150 }, pressed = false;
 let st = 'menu', session = null, ranked = false, run = null, runSeed = 0, runSeq = 0, sessDone = true, waitT = 0, cd = 3, cdN = 0, noteUnranked = '', rankClosed = false, idleN = 0, lbTimer = 0, bossWarnN = 0;
 const keys = { l: 0, r: 0, u: 0, d: 0 };
-let updateReady = false, prefetching = false, lbRefreshing = false, lbTab = 'rank', lbRows = [], lbMeta = null, lbMe = null, lbSeq = 0, curScr = '', errs = 0;   // (screen and leaderboard state)
+let updateReady = false, prefetching = false, lbRefreshing = false, lbPrev = false, lbTab = 'rank', lbRows = [], lbMeta = null, lbMe = null, lbSeq = 0, curScr = '', errs = 0;   // (screen and leaderboard state)
 function award(id) { if (demo || ach[id] || !ACH[id]) return; ach[id] = Date.now(); LS.set('wg_ach', ach); say(' ' + ACH[id][0], 2.2); sfx('badge'); }
 function decodeTraj(tr) { const a = []; for (let i = 0; i < tr.length; i++) a.push(tr.charCodeAt(i) - 79); return a; }
 function startGame(m) {
@@ -4238,10 +4238,11 @@ async function retry(fn, tries) {
   }
   return lastR;
 }
-async function fetchPage(m, off) {
-  const params = { action: 'lb', mode: m, off, n: 100 }; if (myPid) { params.pid = myPid; params.me = 1; }
+async function fetchPage(m, off, prev) {
+  const params = { action: 'lb', mode: m, off, n: 100 }; if (myPid) { params.pid = myPid; params.me = 1; } if (prev) params.prev = 1;
   try {
     const r = await retry(() => api('GET', params), 2);
+    if (prev) { if (r && r.ok && r.prev) { noteRules(r.rules); if (off === 0) LS.set('us_lbp_' + m, { season: r.season, info: r.info, players: r.players, updated: r.updated, rows: r.rows, got: Date.now() }); return r; } return null; }   // last week's board: never mixed with this week's, and an older server that ignores the request is not trusted
     if (r && r.ok) { noteRules(r.rules); noteServer(r); noteSeason(m, r.season); if (off === 0) LS.set('us_lbc_' + m, { season: r.season, info: r.info, players: r.players, updated: r.updated, rows: r.rows, got: Date.now() }); return r; }
   } catch (e) {}
   return null;
@@ -4440,6 +4441,10 @@ function opts(k, label, list) { return `<div class="set"><span>${label}</span><d
 /* ---------- leaderboard: podium for the top 3, then everyone else ---------- */
 function ago(ms) { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? s + 's ago' : Math.round(s / 60) + 'm ago'; }
 function localBoard(m) { return LS.get('us_local_' + m, []); }
+function weekTabs() {                                              // This week | Last week (online only)
+  const inf = lbMeta && lbMeta.info, mo = inf && inf.kind === 'monthly', cur = !lbPrev;
+  return `<div class="tabs lbweek" role="tablist" aria-label="Which board"><button class="chip${cur ? ' on' : ''}" data-a="lbw:0" role="tab" aria-selected="${cur}">This ${mo ? 'month' : 'week'}</button><button class="chip${lbPrev ? ' on' : ''}" data-a="lbw:1" role="tab" aria-selected="${lbPrev}">Last ${mo ? 'month' : 'week'}</button></div>`;
+}
 function tabs() { return `<div class="tabs" role="tablist">${MODE_ORDER.map(m => `<button class="chip${lbTab === m ? ' on' : ''}" data-a="tab:${m}" role="tab" aria-selected="${lbTab === m}">${m === 'rank' ? ' ' : ''}${MODE_NAME[m]}</button>`).join('')}</div>`; }
 function rowInfo(r) {                                              // which unicorn made this score, and (if known) how much boss health was left
   let u = r.u || r.uni || r.char || r.unicorn || r.ch || r.skin || '', bp = r.bp != null ? r.bp : r.boss;
@@ -4491,12 +4496,12 @@ function lbPop() {                                                 // scores cou
 function recentMissing(m) { const rc = LS.get('us_recent', null); return !!(rc && rc.mode === m && Date.now() - rc.at < 120000 && !lbRows.some(x => x.p === myPid) && !lbMe); }
 function paintLb(loading) {
   const m = lbTab, b = lbMeta, rows = lbRows;
-  const inf = b && b.info, status = b ? `<b>${esc((inf && inf.label) || b.season)}</b>${inf && inf.resetAt ? ' · resets in ' + fmtCount(inf.resetAt - serverNow()) : inf && inf.kind === 'competition' ? ' · competition ' + esc(inf.state || '') : ''}<br>${b.players} player${b.players === 1 ? '' : 's'}${b.stale && !lbRefreshing ? ' <span class="warn">(saved copy)</span>' : ''}` : (loading ? 'Loading…' : '<span class="warn">Can’t reach the leaderboard right now.</span>');
-  rankMoves(m, rows);
+  const inf = b && b.info, status = b ? `<b>${esc((inf && inf.label) || b.season)}</b>${lbPrev ? ' · final results' : inf && inf.resetAt ? ' · resets in ' + fmtCount(inf.resetAt - serverNow()) : inf && inf.kind === 'competition' ? ' · competition ' + esc(inf.state || '') : ''}<br>${b.players} player${b.players === 1 ? '' : 's'}${b.stale && !lbRefreshing ? ' <span class="warn">(saved copy)</span>' : ''}` : (loading ? 'Loading…' : '<span class="warn">Can’t reach the leaderboard right now.</span>');
+  if (lbPrev) lbMoves = { base: null, bmax: 0 }; else rankMoves(m, rows);
   const meOut = lbMe && !rows.some(x => x.p === myPid);
-  screen(`<h1> Leaderboards</h1>${tabs()}<p class="meta">${status}</p>
-  ${lbChase(rows)}${m === 'rank' ? '<p class="meta"> Rank is the prize mode.</p>' : ''}${meOut ? `<p class="meta okc">You are #${lbMe.r} with ${lbMe.s} pts</p>` : ''}${recentMissing(m) ? `<p class="meta okc"> Your score of ${LS.get('us_recent', {}).score} was verified. It will show up here within a minute.</p>` : ''}
-  ${b && !rows.length && !loading ? '<p>No scores yet. Be the first! </p>' : ''}${!b && loading ? '<div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>' : ''}${podium(rows)}${restRows(rows)}
+  screen(`<h1> Leaderboards</h1>${tabs()}${weekTabs()}<p class="meta">${status}</p>
+  ${lbPrev ? '' : lbChase(rows)}${m === 'rank' && !lbPrev ? '<p class="meta"> Rank is the prize mode.</p>' : ''}${lbPrev && !b && !loading ? '<p class="meta warn">Last week’s board is not available right now. Please try again later.</p>' : ''}${meOut ? `<p class="meta okc">${lbPrev ? 'Last week you were' : 'You are'} #${lbMe.r} with ${lbMe.s} pts</p>` : ''}${recentMissing(m) && !lbPrev ? `<p class="meta okc"> Your score of ${LS.get('us_recent', {}).score} was verified. It will show up here within a minute.</p>` : ''}
+  ${b && !rows.length && !loading ? (lbPrev ? '<p>Nobody played Ranked that week.</p>' : '<p>No scores yet. Be the first! </p>') : ''}${!b && loading ? '<div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>' : ''}${podium(rows)}${restRows(rows)}
   ${b && rows.length < b.players ? `<button class="sec" data-a="more">Show more (${b.players - rows.length} more)</button>` : ''}
   <div class="row"><button class="sec" data-a="lbr">↻ Refresh</button><button class="sec" data-a="invite"> Invite friends</button></div>
   <div class="row"><button class="sec" data-a="circles">Circles &amp; Events</button></div>`, 'lb', 'menu'); if (!loading) lbPop();
@@ -4508,17 +4513,19 @@ async function lbScreen(tab, force) {
     screen(`<h1> Leaderboards</h1>${tabs()}<p class="meta warn">Local scores on this device. Not verified.</p>${(rankMoves(m, rows), rows.length ? podium(rows) + restRows(rows) : '<p>No scores yet. Be the first! </p>')}`, 'lb', 'menu'); return;
   }
   const seq = ++lbSeq; lbRows = []; lbMeta = null; lbMe = null;
-  const c = force ? null : LS.get('us_lbc_' + m, null);
+  const c = force ? null : LS.get(lbPrev ? 'us_lbp_' + m : 'us_lbc_' + m, null);
   if (c && c.rows) { lbRows = c.rows; lbMeta = Object.assign({}, c, { stale: 1 }); }
   lbRefreshing = true; paintLb(!c);
-  const r = await fetchPage(m, 0); lbRefreshing = false;
+  const r = await fetchPage(m, 0, lbPrev); lbRefreshing = false;
   if (seq !== lbSeq || curScr !== 'lb') return;
   if (r) { lbRows = r.rows; lbMeta = r; lbMe = r.me || null; }
+  else if (lbPrev && !c) { lbRows = []; lbMeta = null; lbMe = null; }
+  if (lbPrev && r) lbMeta = Object.assign({}, r, { stale: 0 });
   paintLb(false);
-  clearInterval(lbTimer); lbTimer = setInterval(refreshLb, 45000 + Math.random() * 15000);
+  clearInterval(lbTimer); if (!lbPrev) lbTimer = setInterval(refreshLb, 45000 + Math.random() * 15000);   // last week is final: it never needs refreshing
 }
 async function refreshLb() {
-  if (curScr !== 'lb' || lbRows.length > 100) return;                               // don't disturb someone who has scrolled through more pages
+  if (curScr !== 'lb' || lbPrev || lbRows.length > 100) return;                               // don't disturb someone who has scrolled through more pages
   const seq = lbSeq, r = await fetchPage(lbTab, 0);
   if (!r || seq !== lbSeq || curScr !== 'lb' || (lbMeta && r.updated === lbMeta.updated && !lbMeta.stale)) return;
   lbRows = r.rows; lbMeta = r; lbMe = r.me || null; paintLb(false);
@@ -4535,7 +4542,7 @@ async function prefetchBoards() {                                               
 }
 async function moreLb(b) {
   b.disabled = true; b.textContent = 'Loading…';
-  const seq = lbSeq, r = await fetchPage(lbTab, lbRows.length);
+  const seq = lbSeq, r = await fetchPage(lbTab, lbRows.length, lbPrev);
   if (seq !== lbSeq || curScr !== 'lb') return;
   if (r) { const have = {}; lbRows.forEach(x => have[x.p] = 1); lbRows = lbRows.concat(r.rows.filter(x => !have[x.p])); lbMeta = r; lbMe = r.me || lbMe; }
   paintLb(false);
@@ -4878,6 +4885,7 @@ box.addEventListener('click', e => {
   const [a, x, y] = b.dataset.a.split(':');
   if (a === 'mode') { mode = x; LS.set('us_mode', mode); menu(); }
   else if (a === 'tab') lbScreen(x);
+  else if (a === 'lbw') { lbPrev = x === '1'; lbScreen(); }
   else if (a === 'uni') { cfg.uni = x; shopFocus = x; saveCfg(); unicornsScreen(); }
   else if (a === 'homeprev' || a === 'homenext') { homeStep(a === 'homenext' ? 1 : -1); }
   else if (a === 'homesel') { cfg.uni = x; saveCfg(); homeRefresh(); }

@@ -328,3 +328,11 @@ Audio: sound and music sliders, voice. Graphics: Low / Medium / High (resolution
 * Every ranked score is replayed by the server, including Wild Card picks, Continues and skill presses.
 * `SHOP_LINE: ''` in the game can hold the shop address or hours.
 * Until DTI is confirmed, announce recognition only. `og-image.png` (link preview) is still an older picture.
+
+## Last week's leaderboard
+
+The Leaderboard screen has **This week / Last week** chips (This month / Last month if `AUTO_SEASON` is monthly). Last week shows the closed board as "final results" plus the player's own finishing rank.
+
+- Needs the new Code.gs (`prevSeasonInfo`, `actBoard` with `prev=1`). **Deploy → Manage deployments → New version.** No SIM change, so scores are unaffected.
+- Until redeployed, the game shows "Last week's board is not available right now." It never shows this week's scores as last week's.
+- If seasons are named by hand (`SEASON` property set), there is no "last week" and the server answers `noprev`.

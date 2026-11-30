@@ -806,16 +806,27 @@ function courseSeed(mode) {
 }
 
 /* ---------- leaderboard: every player, served from cache (the sheet is read at most once per LB_FRESH_S) ---------- */
+function prevSeasonInfo(mode) {                                       // the board that closed just before this one (the previous week, or month), or null when boards are named by hand
+  if (prop('SEASON')) return null;
+  var now = Date.now(), o = null;
+  if (CONFIG.AUTO_SEASON === 'weekly') o = weekInfo(now - 7 * 86400000);
+  else if (CONFIG.AUTO_SEASON === 'monthly') { var p = manila(now); o = monthInfo(manilaMs(p.y, p.m, 1) - 86400000); }
+  if (!o) return null;
+  o.resetAt = 0; o.final = true; return o;
+}
 function actBoard(p) {
   var mode = String(p.mode || 'rank');
   if (!MODES[mode] || !MODES[mode].ranked) return { ok: false, err: 'mode' };
-  var season = getSeason(mode), key = boardKey(season, mode), c = CacheService.getScriptCache();
+  var wantPrev = String(p.prev) === '1', pinfo = wantPrev ? prevSeasonInfo(mode) : null;
+  if (wantPrev && !pinfo) return { ok: false, err: 'noprev' };
+  var season = pinfo ? pinfo.id : getSeason(mode), key = boardKey(season, mode), c = CacheService.getScriptCache();
   var off = Math.max(0, Math.min(1000000, parseInt(p.off, 10) || 0));
   var n = Math.max(1, Math.min(200, parseInt(p.n, 10) || CONFIG.LB_PAGE));
   var meta = ensureBoard(season, mode, false);
   var rows = readRows(c, key, meta, off, n);
   if (rows === null) { meta = ensureBoard(season, mode, true); rows = readRows(c, key, meta, off, n) || []; }   // a chunk was evicted: rebuild
-  var w = who(), res = { ok: true, rules: w.rules, release: w.release, server: w.server, season: season, info: seasonInfo(mode), mode: mode, updated: meta.updated, players: meta.players, off: off, rows: rows };
+  var w = who(), res = { ok: true, rules: w.rules, release: w.release, server: w.server, season: season, info: pinfo || seasonInfo(mode), mode: mode, updated: meta.updated, players: meta.players, off: off, rows: rows };
+  if (pinfo) res.prev = true;                                         // the game checks this flag, so an old server can never show this week's board as last week's
   var pid = String(p.pid || '');
   if (/^[a-f0-9]{8}$/.test(pid) && String(p.me) === '1') {
     var me = findPlayer(c, key, meta, pid);
